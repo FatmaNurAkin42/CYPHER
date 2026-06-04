@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>CYPHER — Global Threat Map</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#07070f}
+#globe{position:absolute;top:80px;left:0;right:0;bottom:56px;z-index:1}
+.map-stats{position:absolute;bottom:0;left:0;right:0;z-index:1000;display:flex;gap:40px;justify-content:center;background:rgba(7,7,15,0.9);border-top:1px solid rgba(60,140,220,0.06);padding:10px 28px;height:36px}
+.map-stat{text-align:center}
+.map-stat .val{font-size:13px;color:#bcd;font-variant-numeric:tabular-nums}
+.map-stat .lbl{font-size:7px;color:rgba(100,150,200,0.3);letter-spacing:1.8px;text-transform:uppercase;margin-top:2px}
+#gload{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:5;color:#678;font-family:monospace;font-size:11px;text-align:center}
+.spinner{width:24px;height:24px;border:2px solid rgba(60,140,220,0.1);border-top-color:#3af;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header class="header">
+  <div class="header-left"><div class="logo-ring"><span>CX</span></div>
+    <div class="brand"><h1>CYPHER</h1><span class="sub">Global Threat Intelligence</span></div></div>
+  <div class="header-right">
+    <div class="status-unit"><span class="dot green" id="liveDot"></span><label id="liveLabel">LIVE</label></div>
+    <span class="badge-v">3D GLOBE // v2.0</span></div>
+</header>
+<nav class="nav-bar">
+  <a href="/" class="nav-link">[ dashboard ]</a>
+  <a href="/devices.html" class="nav-link">[ devices ]</a>
+  <a href="/map.html" class="nav-link active">[ threat map ]</a>
+</nav>
+<div id="globe"><div id="gload"><div class="spinner"></div>LOADING GLOBE...</div></div>
+<div class="map-stats">
+  <div class="map-stat"><div class="val" id="mArcs">0</div><div class="lbl">active arcs</div></div>
+  <div class="map-stat"><div class="val" id="mTargets">0</div><div class="lbl">target cities</div></div>
+  <div class="map-stat"><div class="val" id="mThroughput">0 B/s</div><div class="lbl">throughput</div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+if (!window.THREE || !window.THREE.OrbitControls) {
+  document.getElementById('gload').innerHTML = '3D libraries unavailable';
+  throw new Error('Three.js or OrbitControls is unavailable');
+}
+// ─── HELPERS ─────────────────────────────────────────
+function bfmt(b){if(!b||b<0)return'0 B';if(b<1024)return b+' B';if(b<1048576)return(b/1024).toFixed(1)+' KB';return(b/1048576).toFixed(1)+' MB'}
+
+// Lat/lng → 3D on sphere. Z negated to match Three.js SphereGeometry UV convention
+// (Three.js maps east longitudes to -z, west longitudes to +z)
+function ll(lat,lng,r){
+  var p=(90-lat)*Math.PI/180;
+  var t=lng*Math.PI/180;
+  return new THREE.Vector3(
+    r*Math.sin(p)*Math.cos(t),
+    r*Math.cos(p),
+    -r*Math.sin(p)*Math.sin(t)
+  );
+}
+
+// ─── SCENE ───────────────────────────────────────────
+var c=document.getElementById('globe');
+var w=c.clientWidth,h=c.clientHeight;
+var s=new THREE.Scene();
+var cam=new THREE.PerspectiveCamera(45,w/h,0.1,1000);
+cam.position.set(0,0,5);
+cam.lookAt(0,0,0);
+var rnd=new THREE.WebGLRenderer({antialias:true});
+rnd.setSize(w,h);rnd.setPixelRatio(Math.min(devicePixelRatio,2));
+rnd.setClearColor(0x07070f,1);
+c.appendChild(rnd.domElement);
+
+// ─── CONTROLS ────────────────────────────────────────
+var controls=new THREE.OrbitControls(cam,rnd.domElement);
+controls.enableDamping=true;
+controls.dampingFactor=0.08;
+controls.autoRotate=false;
+controls.target.set(0,0,0);
+controls.minDistance=2.2;
+controls.maxDistance=10;
+
+// ─── LIGHTS ──────────────────────────────────────────
+s.add(new THREE.AmbientLight(0x445577,0.8));
+var dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(5,10,7);s.add(dl);
+var dl2=new THREE.DirectionalLight(0x4488ff,0.5);dl2.position.set(-5,-3,-5);s.add(dl2);
+
+// ─── EARTH ───────────────────────────────────────────
+var ER=1.8;
+var world=new THREE.Group();
+s.add(world);
+
+var eg=new THREE.SphereGeometry(ER,64,64);
+var texLoader=new THREE.TextureLoader();
+texLoader.crossOrigin='anonymous';
+var earthMat=new THREE.MeshPhongMaterial({
+  map:texLoader.load('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg'),
+  specular:new THREE.Color(0x112233),
+  shininess:2,
+});
+var earth=new THREE.Mesh(eg,earthMat);
+world.add(earth);
+world.rotation.y = 0.6;
+
+// ─── ATMOSPHERE ──────────────────────────────────────
+var am=new THREE.ShaderMaterial({
+  vertexShader:'varying vec3 vN;void main(){vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'varying vec3 vN;void main(){float i=pow(0.7-dot(vN,vec3(0,0,1)),2.5);gl_FragColor=vec4(0.05,0.2,0.6,i*0.35);}',
+  blending:THREE.AdditiveBlending,side:THREE.BackSide,transparent:true,depthWrite:false
+});
+world.add(new THREE.Mesh(new THREE.SphereGeometry(ER*1.06,48,48),am));
+
+var gm=new THREE.ShaderMaterial({
+  vertexShader:'varying vec3 vN;void main(){vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'varying vec3 vN;void main(){float i=pow(0.70-dot(vN,vec3(0,0,1)),3.0);gl_FragColor=vec4(0.01,0.08,0.25,i*0.15);}',
+  blending:THREE.AdditiveBlending,side:THREE.BackSide,transparent:true,depthWrite:false
+});
+world.add(new THREE.Mesh(new THREE.SphereGeometry(ER*1.15,48,48),gm));
+
+// ─── STARS ───────────────────────────────────────────
+var sa=new Float32Array(9000);
+for(var i=0;i<9000;i++)sa[i]=(Math.random()-0.5)*200;
+var sg2=new THREE.BufferGeometry();sg2.setAttribute('position',new THREE.BufferAttribute(sa,3));
+s.add(new THREE.Points(sg2,new THREE.PointsMaterial({color:0x88aadd,size:0.08,transparent:true,opacity:0.6,blending:THREE.AdditiveBlending,depthWrite:false})));
+
+// ─── CITY POINTS (from detector data) ────────────────
+var RAD=ER*1.01;
+var pg=new THREE.Group();world.add(pg);
+var knownIstanbul=false;
+
+function updateCities(geoCache){
+  while(pg.children.length)pg.remove(pg.children[0]);
+  knownIstanbul=false;
+  Object.keys(geoCache).forEach(function(ip){
+    var g=geoCache[ip];
+    if(!g||!g.lat||!g.lon||(g.lat===0&&g.lon===0))return;
+    var p=ll(g.lat,g.lon,RAD);
+    var isLoc=ip.startsWith('10.')||ip.startsWith('192.168.')||ip.startsWith('172.16.');
+    var d=new THREE.Mesh(new THREE.SphereGeometry(isLoc?0.05:0.025,8,8),
+      new THREE.MeshBasicMaterial({color:isLoc?0x00ff88:0x00aaff,transparent:true,opacity:isLoc?1:0.5}));
+    d.position.copy(p);pg.add(d);
+    // Local IP = our network = mark as Istanbul area
+    if(isLoc&&!knownIstanbul){
+      knownIstanbul=true;
+      var rg=new THREE.Mesh(new THREE.RingGeometry(0.06,0.12,16),
+        new THREE.MeshBasicMaterial({color:0x00ff88,transparent:true,opacity:0.4,side:THREE.DoubleSide,depthWrite:false}));
+      rg.position.copy(p);rg.lookAt(0,0,0);pg.add(rg);
+      var cv=document.createElement('canvas');cv.width=128;cv.height=36;
+      var cx=cv.getContext('2d');
+      cx.font='bold 22px monospace';cx.fillStyle='rgba(100,220,255,0.45)';cx.fillText('LAN',6,26);
+      var lt=new THREE.CanvasTexture(cv);
+      var lb=new THREE.Sprite(new THREE.SpriteMaterial({map:lt,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+      lb.position.copy(p);lb.position.multiplyScalar(1.05);lb.scale.set(0.35,0.1,1);
+      pg.add(lb);
+    }
+  });
+}
+
+// ─── ARCS (from real data only) ──────────────────────
+var arcG=new THREE.Group();world.add(arcG);
+var partG=new THREE.Group();world.add(partG);
+var particles=[];
+
+function rebuild(flows){
+  while(arcG.children.length)arcG.remove(arcG.children[0]);
+  while(partG.children.length)partG.remove(partG.children[0]);
+  particles=[];
+
+  // Only use flows with valid geo coordinates
+  var valid=flows.filter(function(f){return f.src_geo&&f.dst_geo&&f.src_geo.lat&&f.dst_geo.lat&&f.src_geo.lon&&f.dst_geo.lon&&!(f.src_geo.lat===0&&f.src_geo.lon===0)});
+  valid=valid.slice(0,40); // limit for performance
+
+  valid.forEach(function(f){
+    var from=ll(f.src_geo.lat,f.src_geo.lon,RAD);
+    var to=ll(f.dst_geo.lat,f.dst_geo.lon,RAD);
+    var mid=new THREE.Vector3().addVectors(from,to).multiplyScalar(0.5);
+    var dist=from.distanceTo(to);
+    mid.normalize().multiplyScalar(RAD+Math.min(0.7,Math.max(0.08,dist*0.12)));
+    var curve=new THREE.QuadraticBezierCurve3(from,mid,to);
+    var pts=curve.getPoints(40);
+    var g=new THREE.BufferGeometry().setFromPoints(pts);
+    var color=f.proto==='UDP'?0xff66aa:f.proto==='ICMP'?0x00ff88:0x33ccff;
+    var bw=f.bytes||1000;
+    var op=Math.min(0.45,Math.max(0.08,bw/180000));
+    arcG.add(new THREE.Line(g,new THREE.LineBasicMaterial({color:color,transparent:true,opacity:op,depthWrite:false})));
+    var gl=new THREE.Line(g.clone(),new THREE.LineBasicMaterial({color:color,transparent:true,opacity:op*0.1,depthWrite:false}));
+    gl.scale.multiplyScalar(1.04);arcG.add(gl);
+    var p=new THREE.Mesh(new THREE.SphereGeometry(0.02,4,4),
+      new THREE.MeshBasicMaterial({color:color,transparent:true,opacity:0.9}));
+    p.userData={curve:curve,t:Math.random(),speed:0.003+Math.random()*0.007};
+    particles.push(p);partG.add(p);
+  });
+
+  var cs=new Set(),tt=0;
+  valid.forEach(function(f){
+    tt+=f.bytes||0;
+    if(f.src_geo&&f.src_geo.country&&f.src_geo.country!=='?')cs.add(f.src_geo.country);
+    if(f.dst_geo&&f.dst_geo.country&&f.dst_geo.country!=='?')cs.add(f.dst_geo.country);
+  });
+  document.getElementById('mArcs').textContent=valid.length;
+  document.getElementById('mTargets').textContent=cs.size;
+  document.getElementById('mThroughput').textContent=bfmt(Math.floor(tt/5))+'/s';
+}
+
+// ─── FETCH REAL DATA ─────────────────────────────────
+function fetchMapData(){
+  fetch('/api/map/data').then(function(r){return r.json()}).then(function(d){
+    var flows=d.flows||[];
+    var geo=d.geo_cache||{};
+    updateCities(geo);
+    rebuild(flows);
+  }).catch(function(){});
+}
+
+document.getElementById('gload').style.display='none';
+
+// Initial load
+fetchMapData();
+
+// Socket updates
+var sock=window.io ? io() : {on:function(){}};
+sock.on('connect',function(){document.getElementById('liveDot').style.background='#0f8'});
+sock.on('disconnect',function(){document.getElementById('liveDot').style.background='#f44'});
+sock.on('traffic_update',fetchMapData);
+
+// Poll fallback every 5s
+setInterval(fetchMapData,5000);
+
+// ─── LOOP ────────────────────────────────────────────
+function loop(){
+  requestAnimationFrame(loop);
+  controls.update();
+  particles.forEach(function(p){
+    p.userData.t+=p.userData.speed;
+    if(p.userData.t>1)p.userData.t=0;
+    p.position.copy(p.userData.curve.getPoint(p.userData.t));
+  });
+  rnd.render(s,cam);
+}
+loop();
+
+// ─── RESIZE ──────────────────────────────────────────
+window.addEventListener('resize',function(){
+  var w=c.clientWidth,h=c.clientHeight;
+  cam.aspect=w/h;cam.updateProjectionMatrix();rnd.setSize(w,h);
+});
+</script>
+</body>
+</html>

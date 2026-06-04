@@ -1,0 +1,26 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local data/runtime files
+data/*.db
+data/*.db-*
+data/*.db-wal
+data/*.db-shm
+*.log
+
+# Installer/binary artifacts
+*.exe
+*.msi
+
+# Editor/OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

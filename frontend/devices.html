@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYPHER — Device Inventory</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="crt-overlay"></div>
+<canvas id="bgCanvas"></canvas>
+
+<header class="header">
+    <div class="header-left">
+        <div class="logo-ring"><span>CX</span></div>
+        <div class="brand">
+            <h1>CYPHER</h1>
+            <span class="sub">Network Surveillance System // v1.0</span>
+        </div>
+    </div>
+    <div class="header-right">
+        <div class="status-unit">
+            <span class="dot green" id="liveDot"></span>
+            <label id="liveLabel">LIVE</label>
+        </div>
+        <span class="badge-v">SEC // v1.0</span>
+    </div>
+</header>
+
+<nav class="nav-bar">
+    <a href="/" class="nav-link">[ dashboard ]</a>
+    <a href="/devices.html" class="nav-link active">[ devices ]</a>
+    <a href="/map.html" class="nav-link">[ threat map ]</a>
+</nav>
+
+<main class="dashboard">
+
+    <section class="section">
+        <div class="section-title">
+            <h2>network device inventory</h2>
+            <span class="count" id="deviceCount">0 devices</span>
+        </div>
+        <div class="conn-wrap">
+            <table id="devicesTable">
+                <thead>
+                    <tr>
+                        <th>ip</th>
+                        <th>mac</th>
+                        <th>hostname</th>
+                        <th>os</th>
+                        <th>type</th>
+                        <th>vendor</th>
+                        <th>status</th>
+                        <th>bytes</th>
+                        <th>pkts</th>
+                        <th>seen</th>
+                        <th>action</th>
+                    </tr>
+                </thead>
+                <tbody id="devicesBody"></tbody>
+            </table>
+        </div>
+    </section>
+
+</main>
+
+<!-- Detail Modal -->
+<div class="modal-overlay" id="detailModal">
+    <div class="modal-box">
+        <div class="section-title">
+            <h2 id="detailTitle">device detail</h2>
+            <button class="btn btn-ghost" onclick="document.getElementById('detailModal').classList.remove('active')">[ close ]</button>
+        </div>
+        <div class="stats-mini" id="detailStats"></div>
+        <p style="color:rgba(100,150,200,0.3);font-size:9px;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:8px;">active connections</p>
+        <div class="conn-wrap" style="max-height:240px;">
+            <table>
+                <thead>
+                    <tr><th>direction</th><th>peer</th><th>port</th><th>proto</th><th>app</th><th>bytes</th><th>age</th></tr>
+                </thead>
+                <tbody id="detailConnections"></tbody>
+            </table>
+        </div>
+        <div style="margin-top:10px;font-size:8px;color:rgba(100,150,200,0.12);">
+            ttl / dhcp / user-agent telemetry
+        </div>
+    </div>
+</div>
+
+<script src="js/devices.js"></script>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYPHER — Network Surveillance System</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="crt-overlay"></div>
+<canvas id="bgCanvas"></canvas>
+
+<header class="header">
+    <div class="header-left">
+        <div class="logo-ring"><span>CX</span></div>
+        <div class="brand">
+            <h1>CYPHER</h1>
+            <span class="sub">Network Surveillance System // v1.0</span>
+        </div>
+    </div>
+    <div class="header-right">
+        <div class="threat-gauge" id="threatGauge">
+            <span class="gauge-label">threat level</span>
+            <div class="gauge-bar">
+                <div class="gauge-fill low" id="gaugeFill"></div>
+            </div>
+            <span class="gauge-text secure" id="gaugeText">SECURE</span>
+        </div>
+        <div class="status-unit">
+            <span class="dot green" id="liveDot"></span>
+            <label id="liveLabel">LIVE</label>
+        </div>
+        <div class="status-unit">
+            <span class="dot red" id="captureDot"></span>
+            <label id="captureLabel">OFFLINE</label>
+        </div>
+        <div class="monitor-unit" id="monitorUnit">
+            <span class="dot red" id="monitorDot"></span>
+            <label id="monitorLabel">MONITOR OFF</label>
+            <button class="btn btn-monitor" id="monitorToggle" type="button">[ start monitor ]</button>
+        </div>
+        <span class="badge-v">SEC // v1.0</span>
+    </div>
+</header>
+
+<nav class="nav-bar">
+    <a href="/" class="nav-link active">[ dashboard ]</a>
+    <a href="/devices.html" class="nav-link">[ devices ]</a>
+    <a href="/map.html" class="nav-link">[ threat map ]</a>
+</nav>
+<div id="captureError" style="display:none;background:rgba(255,0,68,0.1);color:#ff4466;text-align:center;padding:4px 12px;font-size:11px;font-family:monospace;border-bottom:1px solid rgba(255,0,68,0.2);"></div>
+
+<main class="dashboard">
+
+    <!-- Stats -->
+    <section class="stats-row">
+        <div class="stat-card">
+            <div class="stat-icon pkts">&#9553;</div>
+            <div class="stat-info">
+                <span class="stat-value" id="totalPackets">00000</span>
+                <span class="stat-label">packets captured</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon alerts">&#9888;</div>
+            <div class="stat-info">
+                <span class="stat-value" id="totalAlerts">0000</span>
+                <span class="stat-label">active alerts</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon rate">&#8593;</div>
+            <div class="stat-info">
+                <span class="stat-value" id="packetRate">000 <small>p/s</small></span>
+                <span class="stat-label">packet rate</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon bw">&#8644;</div>
+            <div class="stat-info">
+                <span class="stat-value" id="byteRate">0 <small>B/s</small></span>
+                <span class="stat-label">bandwidth</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Charts Row 1 -->
+    <div class="charts-row">
+        <section class="section">
+            <div class="section-title">
+                <h2>traffic analysis</h2>
+                <div class="chart-controls">
+                    <span class="legend-item pkt">[ packets/s ]</span>
+                    <span class="legend-item byt">[ bytes/s ]</span>
+                </div>
+            </div>
+            <div class="chart-container">
+                <canvas id="trafficChart"></canvas>
+            </div>
+        </section>
+        <section class="section">
+            <div class="section-title">
+                <h2>protocol distribution</h2>
+            </div>
+            <div class="chart-container-sm">
+                <canvas id="protocolChart"></canvas>
+            </div>
+        </section>
+    </div>
+
+    <!-- Charts Row 2 -->
+    <div class="charts-row">
+        <section class="section chart-half">
+            <div class="section-title">
+                <h2>top talkers</h2>
+            </div>
+            <div class="chart-container">
+                <canvas id="topTalkersChart"></canvas>
+            </div>
+        </section>
+        <section class="section chart-half">
+            <div class="section-title">
+                <h2>alert timeline</h2>
+            </div>
+            <div class="chart-container">
+                <canvas id="alertTimelineChart"></canvas>
+            </div>
+        </section>
+    </div>
+
+    <!-- Connections -->
+    <section class="section">
+        <div class="section-title">
+            <h2>active connections</h2>
+            <span class="count" id="connCount">0 connections</span>
+        </div>
+        <div class="conn-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>source</th>
+                        <th>destination</th>
+                        <th>port</th>
+                        <th>proto</th>
+                        <th>app</th>
+                        <th>bytes</th>
+                        <th>pkts</th>
+                        <th>age</th>
+                        <th>src geo</th>
+                        <th>dst geo</th>
+                    </tr>
+                </thead>
+                <tbody id="connectionsBody"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Bottom: Alerts + Blacklist -->
+    <div class="bottom-panels">
+
+        <section class="section">
+            <div class="section-title">
+                <h2>alert feed</h2>
+                <div class="alert-actions">
+                    <button class="btn btn-export" id="exportAlerts">[ export ]</button>
+                    <button class="btn btn-ghost" id="clearAlerts">[ clear ]</button>
+                </div>
+            </div>
+            <div class="alert-filters">
+                <select id="filterType">
+                    <option value="">all types</option>
+                </select>
+                <select id="filterSeverity">
+                    <option value="">all severities</option>
+                    <option value="critical">critical</option>
+                    <option value="high">high</option>
+                    <option value="medium">medium</option>
+                </select>
+                <input type="text" id="filterSearch" placeholder="filter ip...">
+                <button class="btn btn-filter" id="applyFilter">[ filter ]</button>
+            </div>
+            <div class="alerts-wrap" id="alertsContainer">
+                <div class="empty-state">// awaiting signal</div>
+            </div>
+        </section>
+
+        <section class="section">
+            <div class="section-title">
+                <h2>blacklist</h2>
+                <button class="btn btn-primary" id="addBlacklistBtn">+ add</button>
+            </div>
+            <table class="bl-table">
+                <thead>
+                    <tr><th>ip address</th><th>description</th><th></th></tr>
+                </thead>
+                <tbody id="blacklistBody"></tbody>
+            </table>
+        </section>
+    </div>
+</main>
+
+<!-- Modal -->
+<div class="modal-overlay" id="blacklistModal">
+    <div class="modal-box">
+        <h3>register target ip</h3>
+        <form id="blacklistForm">
+            <div class="form-group">
+                <label>select device (sorted by bandwidth)</label>
+                <select id="deviceSelector" style="width:100%;padding:8px 10px;background:rgba(5,5,18,0.9);border:1px solid rgba(0,200,255,0.06);border-radius:2px;color:#aabbdd;font-size:11px;font-family:monospace;outline:none;">
+                    <option value="">-- manual entry --</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>ip address</label>
+                <input type="text" id="ipInput" placeholder="192.168.1.x" required>
+            </div>
+            <div class="form-group">
+                <label>classification</label>
+                <input type="text" id="descInput" placeholder="suspicious entity">
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-ghost" id="modalCancel">[ cancel ]</button>
+                <button type="submit" class="btn btn-primary">[ register ]</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<script src="js/dashboard.js"></script>
+</body>
+</html>
